@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>每日智能计划 - Smart Daily Planner</title>
+    <!-- 引入 Tailwind CSS 进行快速样式设计 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入图标库 -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        /* 自定义样式补充 */
+        body {
+            background-color: #f0fdf4; /* 极浅的绿色背景 */
+            font-family: 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+        }
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        .custom-checkbox:checked + div {
+            text-decoration: line-through;
+            color: #9ca3af;
+        }
+        /* 进度条滑块样式 */
+        input[type=range] {
+            -webkit-appearance: none; 
+            background: transparent; 
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 2px solid #10b981;
+            cursor: pointer;
+            margin-top: -10px; 
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #e5e7eb;
+            border-radius: 999px;
+        }
+        /* 倒计时动画 */
+        .timer-circle {
+            transition: stroke-dashoffset 1s linear;
+        }
+        /* 鼓励弹窗动画 */
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-10 px-4 text-slate-800">
+    <script>
+        (function(){
+            try {
+                var params = new URLSearchParams(location.search);
+                var api = params.get('api_base');
+                if (api) {
+                    window.API_BASE = String(api).replace(/\/+$/,'');
+                }
+            } catch(e) {}
+        })();
+    </script>
+    <script>
+        if (!window.API_BASE) {
+            window.API_BASE = 'https://tkyxyych-lybboovafr.cn-hangzhou.fcapp.run';
+        }
+    </script>
+
+    <!-- 主容器 -->
+    <main class="w-full max-w-2xl">
+        
+        <!-- 标题区域 -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-emerald-600 mb-2"><i class="fas fa-leaf mr-2"></i>今日计划</h1>
+            <p class="text-slate-500">输入你的任务，让 AI 为你规划完美的一天</p>
+        </header>
+
+        <!-- 输入区域 -->
+        <div class="glass-effect rounded-2xl shadow-xl p-6 mb-8 bg-white">
+            <textarea id="taskInput" class="w-full p-4 border border-emerald-100 rounded-xl focus:ring-2 focus:ring-emerald-400 focus:outline-none resize-none bg-emerald-50/30 text-slate-700" rows="3" placeholder="例如：今天要写完数学作业，下午去健身房，还要读一小时书..."></textarea>
+            <button onclick="generateSchedule()" class="w-full mt-4 bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 rounded-xl transition duration-300 shadow-lg shadow-emerald-200 flex justify-center items-center">
+                <span id="btnText">生成我的计划表</span>
+                <i id="btnIcon" class="fas fa-magic ml-2"></i>
+            </button>
+        </div>
+
+        <!-- 计划表展示区域 (默认隐藏) -->
+        <div id="scheduleContainer" class="hidden">
+            
+            <!-- 总进度条区域 -->
+            <div class="glass-effect rounded-2xl shadow-lg p-6 mb-6 bg-white sticky top-4 z-10">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="font-bold text-emerald-700">今日完成度</span>
+                    <span id="progressText" class="text-emerald-600 font-mono">0%</span>
+                </div>
+                <div class="relative w-full h-2 bg-gray-200 rounded-full">
+                    <div id="progressBarFill" class="absolute top-0 left-0 h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                    <!-- 可拖动的滑块 (虽然主要由勾选控制，但保留拖动功能作为趣味性) -->
+                    <input type="range" id="progressSlider" min="0" max="100" value="0" class="absolute w-full top-[-8px] opacity-0 cursor-pointer" oninput="manualDragProgress(this.value)">
+                </div>
+            </div>
+
+            <!-- 任务列表 -->
+            <div id="taskList" class="space-y-4">
+                <!-- JS 将在这里动态插入任务 -->
+            </div>
+
+            <!-- 第一个任务的倒计时入口 -->
+            <div id="timerEntry" class="mt-6 text-center hidden">
+                <button onclick="openTimerModal()" class="bg-white border-2 border-emerald-500 text-emerald-600 hover:bg-emerald-50 font-bold py-2 px-6 rounded-full transition">
+                    <i class="fas fa-stopwatch mr-2"></i>开始第一个任务
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- 倒计时全屏界面 (模态框) -->
+    <div id="timerModal" class="fixed inset-0 bg-emerald-900/95 z-50 hidden flex flex-col items-center justify-center text-white">
+        <div class="absolute top-6 right-6 cursor-pointer" onclick="closeTimerModal()">
+            <i class="fas fa-times text-2xl hover:text-emerald-200"></i>
+        </div>
+        
+        <h2 id="currentTaskTitle" class="text-3xl font-bold mb-8 text-center px-4">阅读书籍</h2>
+        
+        <!-- 圆形倒计时 SVG -->
+        <div class="relative w-64 h-64 mb-10">
+            <svg class="w-full h-full transform -rotate-90">
+                <circle cx="128" cy="128" r="120" stroke="rgba(255,255,255,0.2)" stroke-width="8" fill="none"></circle>
+                <circle id="timerCircle" cx="128" cy="128" r="120" stroke="#fff" stroke-width="8" fill="none" stroke-dasharray="753" stroke-dashoffset="0" class="timer-circle"></circle>
+            </svg>
+            <div class="absolute inset-0 flex items-center justify-center text-5xl font-mono font-bold">
+                <span id="timerText">25:00</span>
+            </div>
+        </div>
+
+        <div class="flex gap-4">
+            <button onclick="toggleTimer()" id="timerControlBtn" class="bg-white text-emerald-800 px-8 py-3 rounded-full font-bold hover:bg-emerald-100 transition">暂停</button>
+            <button onclick="finishTaskEarly()" class="border-2 border-white px-8 py-3 rounded-full font-bold hover:bg-white/10 transition">提前完成</button>
+        </div>
+    </div>
+
+    <!-- 鼓励弹窗 -->
+    <div id="cheerModal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center">
+        <div class="bg-white rounded-2xl p-8 text-center max-w-sm mx-4 animate-pop shadow-2xl">
+            <div class="text-6xl mb-4">🎉</div>
+            <h3 class="text-2xl font-bold text-emerald-600 mb-2">太棒了！</h3>
+            <p id="cheerText" class="text-gray-600 mb-6">你完成了一项任务，离目标更近了一步！</p>
+            <button onclick="closeCheerModal()" class="bg-emerald-500 text-white px-6 py-2 rounded-lg hover:bg-emerald-600 transition">继续加油</button>
+        </div>
+    </div>
+
+    <script>
+        // 模拟数据 (在没有后端时使用)
+        let tasks = [];
+        let timerInterval;
+        let isTimerRunning = false;
+        let timeLeft = 25 * 60; // 25分钟
+        const totalTime = 25 * 60;
+
+        // 1. 生成计划逻辑
+        function generateSchedule() {
+            const input = document.getElementById('taskInput').value;
+            const btnText = document.getElementById('btnText');
+            const btnIcon = document.getElementById('btnIcon');
+
+            if(!input.trim()) return alert("请先输入今天的任务哦~");
+
+            btnText.innerText = "正在连接星火大脑...";
+            btnIcon.className = "fas fa-spinner fa-spin ml-2";
+
+            const API_BASE = window.API_BASE || '';
+            fetch(`${API_BASE}/api/schedule`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ input })
+            })
+            .then(r => r.json())
+            .then(data => {
+                const list = Array.isArray(data.tasks) ? data.tasks : [];
+                tasks = list.map((t, i) => ({
+                    id: typeof t.id === 'number' ? t.id : i + 1,
+                    title: String(t.title || '未命名任务'),
+                    time: String(t.time || ''),
+                    completed: false,
+                    duration: Number(t.duration || 25)
+                }));
+            })
+            .catch(() => {
+                tasks = [
+                    { id: 1, title: "深度阅读", time: "09:00 - 10:00", completed: false, duration: 60 },
+                    { id: 2, title: "处理邮件与杂务", time: "10:15 - 11:00", completed: false, duration: 45 },
+                    { id: 3, title: "核心工作/学习时间", time: "14:00 - 16:00", completed: false, duration: 120 },
+                    { id: 4, title: "健身运动", time: "17:30 - 18:30", completed: false, duration: 60 }
+                ];
+            })
+            .finally(() => {
+                renderTasks();
+                document.getElementById('scheduleContainer').classList.remove('hidden');
+                document.getElementById('timerEntry').classList.remove('hidden');
+                btnText.innerText = "重新生成";
+                btnIcon.className = "fas fa-magic ml-2";
+                document.getElementById('scheduleContainer').scrollIntoView({behavior: 'smooth'});
+            });
+        }
+
+        // 2. 渲染列表
+        function renderTasks() {
+            const list = document.getElementById('taskList');
+            list.innerHTML = "";
+            
+            tasks.forEach((task, index) => {
+                const item = document.createElement('div');
+                item.className = `flex items-center p-4 bg-white rounded-xl shadow-sm border border-emerald-50 hover:shadow-md transition duration-200`;
+                item.innerHTML = `
+                    <label class="flex items-center cursor-pointer flex-1">
+                        <input type="checkbox" class="custom-checkbox w-6 h-6 rounded border-gray-300 text-emerald-500 focus:ring-emerald-500 transition" 
+                        ${task.completed ? 'checked' : ''} 
+                        onchange="toggleTask(${index})">
+                        <div class="ml-4 transition-all duration-300 ${task.completed ? 'opacity-50' : ''}">
+                            <p class="font-bold text-lg text-slate-700">${task.title}</p>
+                            <p class="text-sm text-slate-400"><i class="far fa-clock mr-1"></i>${task.time}</p>
+                        </div>
+                    </label>
+                `;
+                list.appendChild(item);
+            });
+            updateProgressBar();
+            
+            // 更新倒计时标题为第一个未完成的任务
+            const firstUnfinished = tasks.find(t => !t.completed);
+            if(firstUnfinished) {
+                document.getElementById('currentTaskTitle').innerText = firstUnfinished.title;
+                timeLeft = firstUnfinished.duration * 60; // 简单的重置时间
+                updateTimerDisplay();
+            }
+        }
+
+        // 3. 勾选任务 & 进度条逻辑
+        function toggleTask(index) {
+            tasks[index].completed = !tasks[index].completed;
+            renderTasks(); // 重新渲染以更新样式
+            
+            if(tasks[index].completed) {
+                showEncouragement();
+            }
+        }
+
+        function updateProgressBar() {
+            const completedCount = tasks.filter(t => t.completed).length;
+            const percent = Math.round((completedCount / tasks.length) * 100) || 0;
+            
+            document.getElementById('progressBarFill').style.width = percent + "%";
+            document.getElementById('progressSlider').value = percent;
+            document.getElementById('progressText').innerText = percent + "%";
+        }
+
+        // 允许手动拖动进度条 (虽然有点作弊，但符合你的要求)
+        function manualDragProgress(val) {
+            document.getElementById('progressBarFill').style.width = val + "%";
+            document.getElementById('progressText').innerText = val + "%";
+        }
+
+        // 4. 鼓励语句弹窗
+        const cheers = [
+            "太棒了！离成功又近了一步！",
+            "效率惊人！继续保持！",
+            "哇，今天的你闪闪发光！✨",
+            "任务杀手！干得漂亮！"
+        ];
+        function showEncouragement() {
+            const randomText = cheers[Math.floor(Math.random() * cheers.length)];
+            document.getElementById('cheerText').innerText = randomText;
+            document.getElementById('cheerModal').classList.remove('hidden');
+        }
+        function closeCheerModal() {
+            document.getElementById('cheerModal').classList.add('hidden');
+        }
+
+        // 5. 倒计时逻辑
+        function openTimerModal() {
+            document.getElementById('timerModal').classList.remove('hidden');
+            document.body.style.overflow = 'hidden'; // 禁止背景滚动
+        }
+        function closeTimerModal() {
+            document.getElementById('timerModal').classList.add('hidden');
+            document.body.style.overflow = 'auto';
+            clearInterval(timerInterval);
+            isTimerRunning = false;
+        }
+
+        function updateTimerDisplay() {
+            const m = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+            const s = (timeLeft % 60).toString().padStart(2, '0');
+            document.getElementById('timerText').innerText = `${m}:${s}`;
+            
+            // SVG 圆环进度
+            const circle = document.getElementById('timerCircle');
+            const perimeter = 753; // 2 * PI * 120
+            const offset = perimeter - (timeLeft / totalTime) * perimeter;
+            circle.style.strokeDashoffset = offset;
+        }
+
+        function toggleTimer() {
+            const btn = document.getElementById('timerControlBtn');
+            if(isTimerRunning) {
+                clearInterval(timerInterval);
+                btn.innerText = "继续";
+                isTimerRunning = false;
+            } else {
+                btn.innerText = "暂停";
+                isTimerRunning = true;
+                timerInterval = setInterval(() => {
+                    if(timeLeft > 0) {
+                        timeLeft--;
+                        updateTimerDisplay();
+                    } else {
+                        finishTaskEarly(); // 时间到自动完成
+                    }
+                }, 1000);
+            }
+        }
+
+        function finishTaskEarly() {
+            closeTimerModal();
+            // 找到第一个未完成的任务并标记完成
+            const idx = tasks.findIndex(t => !t.completed);
+            if(idx !== -1) {
+                toggleTask(idx);
+            }
+        }
+    </script>
+</body>
+</html>
